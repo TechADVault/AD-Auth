@@ -1,0 +1,92 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Windows and Entra authentication, step by step</title><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Mono&display=swap" rel="stylesheet"><style>
+:root{--bg:#EEF2F6;--pn:#fff;--ink:#14212E;--mute:#5A6B7B;--line:#B9C6D2;--ac:#0E7C86;--zt:#B4560B;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0D1620;--pn:#162330;--ink:#DCE6EE;--mute:#8FA3B5;--line:#2C3E4F;--ac:#3CC4CF;--zt:#F0A15A;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0D1620;--pn:#162330;--ink:#DCE6EE;--mute:#8FA3B5;--line:#2C3E4F;--ac:#3CC4CF;--zt:#F0A15A;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.6 "IBM Plex Sans",system-ui,sans-serif}
+main{max-width:960px;margin:0 auto;padding:20px 16px 32px}
+h1{font-size:22px;font-weight:500;margin:0 0 12px}
+.ph{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.ph span{padding:2px 12px;border:1px solid var(--line);border-radius:999px;font-size:13px;color:var(--mute)}
+.ph span.on{background:var(--ac);border-color:var(--ac);color:var(--bg)}
+svg{width:100%;height:auto;display:block;background:var(--pn);border:1px solid var(--line);border-radius:12px}
+.nd rect{fill:var(--bg);stroke:var(--line);stroke-width:1.5}
+.nd.on rect{stroke:var(--ac);stroke-width:3}.nd.z rect{stroke:var(--zt)}
+.nd text{fill:var(--ink);font-size:14px;font-weight:500}.nd .s{fill:var(--mute);font-size:12px;font-weight:400}
+.ln{stroke:var(--line);stroke-width:1;stroke-dasharray:4 4}
+#pk{fill:var(--ac)}#pk.z{fill:var(--zt)}
+#pl{fill:var(--ink);font-size:12px;paint-order:stroke;stroke:var(--pn);stroke-width:5px}
+.cap{background:var(--pn);border:1px solid var(--line);border-radius:12px;padding:16px 20px;margin:12px 0}
+.cap h2{font-size:18px;font-weight:500;margin:0}.cap code{display:block;font:400 12px/1.5 "IBM Plex Mono",monospace;color:var(--mute);margin:4px 0 8px;overflow-wrap:anywhere}
+.cap p{margin:0;max-width:75ch}
+.bar{display:flex;gap:3px;margin-bottom:12px}.bar button{flex:1;height:10px;padding:0;border:0;border-radius:3px;background:var(--line);cursor:pointer}.bar button.d{background:var(--ac)}.bar button.c{outline:2px solid var(--ink)}
+.ct{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ct button,.ct select{font:inherit;font-size:14px;color:var(--ink);background:var(--pn);border:1px solid var(--line);border-radius:8px;padding:6px 14px;cursor:pointer}
+.ct button:focus-visible,.bar button:focus-visible,.ct select:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+#pp{background:var(--ac);border-color:var(--ac);color:var(--bg)}#n{margin-left:auto;color:var(--mute);font-size:14px}
+</style></head><body><main>
+<h1>Windows and Entra authentication, step by step</h1>
+<div class="ph" id="ph"></div>
+<svg id="sv" viewBox="0 0 900 440" role="img" aria-label="Animated diagram of packets moving between laptop, DNS, domain controller, file server, Entra ID and a SaaS app"><g id="ls"></g><g id="ns"></g><circle id="pk" r="8" cx="-20" cy="-20"/><text id="pl" x="-50" y="-50" text-anchor="middle"></text></svg>
+<div class="cap" aria-live="polite"><h2 id="ti"></h2><code id="pr"></code><p id="tx"></p></div>
+<div class="bar" id="bar"></div>
+<div class="ct"><button id="pv">Previous</button><button id="pp">Play</button><button id="nx">Next</button><button id="rs">Restart</button>
+<label>Speed <select id="sp"><option value="0.6">0.6x</option><option value="1" selected>1x</option><option value="1.5">1.5x</option><option value="2">2x</option></select></label>
+<button id="cp">Copy narration script</button><span id="n"></span></div>
+</main><script>
+var S=[
+["laptop","dns","Discover","SRV query","Ask DNS where the DC is","DNS · port 53 · _ldap._tcp.dc._msdcs.corp.contoso.com","Before any logon, the laptop asks DNS for the SRV record of a domain controller. An SRV record gives a hostname plus a port, and it is site-aware."],
+["dns","laptop","Discover","SRV answer","DNS returns candidate DCs","DC hostnames and ports · ordered by priority and weight","DNS answers with DC hostnames and ports. If DNS is wrong at this point, nothing later works: no Kerberos, no LDAP, no GPO."],
+["laptop","dc","Discover","CLDAP ping","Verify the DC is alive","CLDAP · UDP 389","A small LDAP-over-UDP ping confirms the DC is up. The reply also tells the laptop which AD site it belongs to, based on its subnet."],
+["laptop","dc","Discover","Secure channel","Machine secure channel","Netlogon RPC · protected by the computer account password","At boot the laptop opens a Netlogon secure channel with the DC. It is not used for the Kerberos steps that follow, but NTLM pass-through will need it later."],
+["laptop","dc","Kerberos login","AS-REQ","Prove who you are","Kerberos · port 88 · pre-auth timestamp","You type your password. Windows derives a key and encrypts a timestamp with it. The DC decrypts it using the key stored for your account. This is the authentication."],
+["dc","laptop","Kerberos login","AS-REP","TGT issued","TGT sealed with the krbtgt key · PAC inside","The DC returns a TGT sealed with the krbtgt key. It carries your PAC: your SID and group SIDs. The laptop caches it for about ten hours, which is why later sign-ins are silent."],
+["laptop","dc","Kerberos login","LDAP + SYSVOL","Read Group Policy","LDAP with GSSAPI (Kerberos) · SMB 445","The laptop uses LDAP, itself authenticated with Kerberos, to find Group Policy. It then pulls the policy files over SMB from SYSVOL."],
+["laptop","dc","File share","TGS-REQ","Ask for a service ticket","Kerberos · SPN cifs/fs01.corp.contoso.com","Opening the share by name, the laptop presents its TGT and asks for a ticket for the SPN cifs/fs01. The DC looks that SPN up in AD."],
+["dc","laptop","File share","TGS-REP","Service ticket issued","Encrypted with the FS01 computer key · carries the PAC","The DC returns a service ticket encrypted with FS01’s own key, carrying your PAC. A duplicate or missing SPN breaks this step."],
+["laptop","fs","File share","AP-REQ in SMB","Present the ticket","SMB · port 445 · SPNEGO selects Kerberos","The ticket travels inside the SMB session setup. SPNEGO picks Kerberos over NTLM. FS01 decrypts the ticket with its own key, so it needs no call to the DC."],
+["fs","fs","File share","ACL check","Authorization happens here","PAC SIDs compared with share and NTFS ACLs · local","FS01 builds an access token from the PAC SIDs and compares it with the share and NTFS permissions. Allow or deny is decided here, and AD is not involved.",1],
+["laptop","fs","NTLM fallback","NTLM","No SPN, so NTLM","Connected by IP address · NEGOTIATE, CHALLENGE, AUTHENTICATE","Connecting by IP address gives no SPN, so Kerberos can’t be used. SMB falls back to NTLM: the server sends a challenge and the client answers using its NT hash."],
+["fs","dc","NTLM fallback","Pass-through","Ask the DC to verify","Netlogon secure channel · DC event 4776","FS01 can’t verify an NTLM response alone, because it doesn’t know your hash. It forwards the challenge and response to the DC over its secure channel. A broken channel gives the trust relationship error."],
+["dc","entra","Cloud","Entra Connect","Identity bridge","Entra Connect · password hash sync, pass-through or federation","Entra Connect syncs your AD user to Entra ID, so the same account exists on both sides."],
+["entra","laptop","Cloud","PRT issued","Device gets a PRT","Hybrid join · Primary Refresh Token","The hybrid-joined laptop receives a Primary Refresh Token from Entra. It is the cloud equivalent of the TGT."],
+["laptop","saas","Cloud","Open app","The app has no session","HTTPS 443","You open the SaaS app. It doesn’t know you yet."],
+["saas","entra","Cloud","Redirect","Sent to Entra via the browser","SAML AuthnRequest, or OIDC authorization code with PKCE","The app redirects your browser to Entra with a SAML request, or an OAuth authorization request with PKCE."],
+["entra","entra","Cloud","Silent SSO","Entra validates the PRT","PRT · conditional access · MFA only if required","Entra sees your PRT and signs you in silently, applying conditional access and asking for MFA only if policy requires it. This is the cloud authentication."],
+["entra","saas","Cloud","Assertion or tokens","Signed proof returned","SAML assertion, or ID + access + refresh tokens (JWT)","Entra returns a signed SAML assertion, or for OAuth and OIDC an ID token, an access token and a refresh token. The app checks the signature against Entra’s published key."],
+["saas","saas","Cloud","Authorize","Authorization happens here","Claims mapped to app roles · scopes and audience for APIs","The app maps claims to roles, or the API checks token scopes and audience. That is the cloud authorization decision.",1]];
+var N={laptop:[110,230,"Laptop","corp.contoso.com"],dns:[390,60,"DNS server","SRV records"],dc:[390,230,"Domain controller","KDC · LDAP · Netlogon"],fs:[390,380,"File server FS01","SMB 445"],entra:[760,80,"Entra ID","STS · PRT · tokens"],saas:[760,350,"SaaS app","SAML or OIDC"]};
+var $=function(i){return document.getElementById(i)},NS="http://www.w3.org/2000/svg",L=S.length,cur=-1,play=false,tok=0,fid=0,spd=1;
+var reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
+function mk(t,a,p){var e=document.createElementNS(NS,t);for(var k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e}
+[["laptop","dns"],["laptop","dc"],["laptop","fs"],["laptop","entra"],["laptop","saas"],["dc","entra"],["fs","dc"],["saas","entra"]].forEach(function(p){var a=N[p[0]],b=N[p[1]];mk("line",{class:"ln",x1:a[0],y1:a[1],x2:b[0],y2:b[1]},$("ls"))});
+var G={};for(var k in N){var v=N[k],g=mk("g",{class:"nd"},$("ns"));mk("rect",{x:v[0]-80,y:v[1]-28,width:160,height:56,rx:8},g);
+var t=mk("text",{x:v[0],y:v[1]-4,"text-anchor":"middle"},g);t.textContent=v[2];var s=mk("text",{x:v[0],y:v[1]+15,"text-anchor":"middle",class:"s"},g);s.textContent=v[3];G[k]=g}
+function edge(a,b){var dx=b[0]-a[0],dy=b[1]-a[1],t=Math.min(dx?92/Math.abs(dx):9,dy?40/Math.abs(dy):9);return[a[0]+dx*t,a[1]+dy*t]}
+var phs=[];S.forEach(function(s){if(phs.indexOf(s[2])<0)phs.push(s[2])});
+phs.forEach(function(p){var e=document.createElement("span");e.textContent=p;$("ph").appendChild(e)});
+S.forEach(function(s,i){var b=document.createElement("button");b.setAttribute("aria-label","Step "+(i+1)+": "+s[4]);b.onclick=function(){go(i)};$("bar").appendChild(b)});
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms)})}
+function fly(a,b,lab,z){var id=++fid,pk=$("pk"),pl=$("pl");pk.setAttribute("class",z?"z":"");pl.textContent=lab;
+var A=N[a],B=N[b];if(a==b){pk.setAttribute("cx",A[0]);pk.setAttribute("cy",A[1]-46);pl.setAttribute("x",A[0]);pl.setAttribute("y",A[1]-62);return Promise.resolve()}
+var P=edge(A,B),Q=edge(B,A),d=reduce?1:900/spd,t0=performance.now();
+return new Promise(function(res){(function f(n){if(id!=fid)return res();var u=Math.min((n-t0)/d,1),e=u<.5?2*u*u:1-Math.pow(-2*u+2,2)/2,x=P[0]+(Q[0]-P[0])*e,y=P[1]+(Q[1]-P[1])*e;
+pk.setAttribute("cx",x);pk.setAttribute("cy",y);pl.setAttribute("x",x);pl.setAttribute("y",y-16);if(u<1)requestAnimationFrame(f);else res()})(t0)})}
+async function go(i){var t=++tok;cur=i;var s=S[i],z=!!s[7];
+for(var k in G)G[k].setAttribute("class","nd");[s[0],s[1]].forEach(function(k){G[k].setAttribute("class","nd on"+(z?" z":""))});
+$("ti").textContent=s[4];$("pr").textContent=s[5];$("tx").textContent=s[6];$("n").textContent="Step "+(i+1)+" of "+L;
+Array.prototype.forEach.call($("ph").children,function(e){e.className=e.textContent==s[2]?"on":""});
+Array.prototype.forEach.call($("bar").children,function(b,j){b.className=(j<i?"d":j==i?"d c":"")});
+await fly(s[0],s[1],s[3],z);if(t!=tok)return;
+if(play){await sleep((1500+s[6].length*30)/spd);if(t!=tok||!play)return;if(i<L-1)go(i+1);else setPlay(false)}}
+function setPlay(v){play=v;$("pp").textContent=v?"Pause":"Play"}
+$("pp").onclick=function(){if(play){setPlay(false);return}setPlay(true);go(cur>=L-1?0:cur+1)};
+$("nx").onclick=function(){setPlay(false);go(Math.min(cur+1,L-1))};
+$("pv").onclick=function(){setPlay(false);go(Math.max(cur-1,0))};
+$("rs").onclick=function(){setPlay(false);go(0)};
+$("sp").onchange=function(){spd=parseFloat(this.value)};
+$("cp").onclick=function(){var s=S.map(function(x,i){return(i+1)+". "+x[4]+". "+x[6]}).join("\n\n"),b=this;
+try{navigator.clipboard.writeText(s).then(function(){b.textContent="Copied"},function(){b.textContent="Copy blocked"})}catch(e){b.textContent="Copy blocked"}setTimeout(function(){b.textContent="Copy narration script"},1800)};
+document.addEventListener("keydown",function(e){if(e.target.tagName=="SELECT")return;if(e.key=="ArrowRight")$("nx").click();else if(e.key=="ArrowLeft")$("pv").click();else if(e.key==" "&&e.target.tagName!="BUTTON"){e.preventDefault();$("pp").click()}});
+go(0);
+</script></body></html>
